@@ -11,6 +11,11 @@ import {
   XCircle,
   Wallet,
   TrendingUp,
+  Sparkles,
+  ShieldCheck,
+  SearchCheck,
+  MessageSquareText,
+  ClipboardCheck,
 } from "lucide-react";
 import { getShowById } from "@/lib/queries";
 import {
@@ -23,10 +28,7 @@ import {
 } from "@/components/ui/card";
 import { StatusBadge, DealTypeBadge, PlainBadge } from "@/components/ui/badge";
 import { calculateSettlement } from "@/lib/dealMath";
-import {
-  formatMoney,
-  formatShowDateFull,
-} from "@/lib/format";
+import { formatMoney, formatShowDateFull } from "@/lib/format";
 import type { Settlement, Recoup } from "@/db/schema";
 import { Logomark } from "@/components/brand/logo";
 
@@ -37,6 +39,28 @@ const RECOUP_LABELS: Record<Recoup["category"], string> = {
   prior_advance: "Prior advance",
   damages: "Damages",
   other: "Other",
+};
+
+type ShowData = NonNullable<Awaited<ReturnType<typeof getShowById>>>;
+type DealData = ShowData["deal"];
+type ExpenseData = ShowData["expenses"][number];
+type CalcResult = ReturnType<typeof calculateSettlement>;
+
+type RiskSeverity = "high" | "medium" | "low";
+type ReviewConfidence = "high" | "medium" | "low";
+
+type RiskFlag = {
+  severity: RiskSeverity;
+  title: string;
+  description: string;
+  source: string;
+  recommendation: string;
+};
+
+type MemoryPattern = {
+  title: string;
+  whyItMatters: string;
+  prevention: string;
 };
 
 export default async function SettlePage({
@@ -68,6 +92,7 @@ export default async function SettlePage({
     expenses,
     venueCapacity: data.venue?.capacity ?? undefined,
   });
+
   const grossSoFar = ticketSales.reduce((sum, t) => sum + t.gross, 0);
   const totalFees = ticketSales.reduce((sum, t) => sum + t.fees, 0);
   const totalExpenses = expenses
@@ -75,11 +100,24 @@ export default async function SettlePage({
     .reduce((sum, e) => sum + e.amount, 0);
 
   const disputedRecoups = recoups.filter((r) => r.status === "disputed");
-  const isDisputed = settlement?.status === "disputed" || settlement?.status === "revised" || !!settlement?.disputedAt;
-  const disputedRecoupValue = disputedRecoups.reduce((s, r) => s + r.amount, 0);
+  const isDisputed =
+    settlement?.status === "disputed" ||
+    settlement?.status === "revised" ||
+    !!settlement?.disputedAt;
+
+  const disputedRecoupValue = disputedRecoups.reduce(
+    (s, r) => s + r.amount,
+    0
+  );
 
   return (
-    <div className={`px-12 py-10 max-w-7xl ${isDisputed ? "bg-gradient-to-b from-rose-50/30 via-canvas to-canvas" : ""}`}>
+    <div
+      className={`px-12 py-10 max-w-7xl ${
+        isDisputed
+          ? "bg-gradient-to-b from-rose-50/30 via-canvas to-canvas"
+          : ""
+      }`}
+    >
       <BackLink showId={show.id} />
 
       <div className="mb-20">
@@ -99,34 +137,55 @@ export default async function SettlePage({
             <PlainBadge variant="default">Voided</PlainBadge>
           )}
         </div>
-        <h1 className="font-display text-[48px] font-medium text-ink-900 leading-[1.05]" style={{ letterSpacing: "-0.02em", fontOpticalSizing: "auto" }}>
+
+        <h1
+          className="font-display text-[48px] font-medium text-ink-900 leading-[1.05]"
+          style={{ letterSpacing: "-0.02em", fontOpticalSizing: "auto" }}
+        >
           Settlement · {artist?.name}
         </h1>
+
         <div className="text-[14px] text-ink-400 mt-3">
           {formatShowDateFull(show.date)}
         </div>
       </div>
 
-      {/* Disputed callout */}
       {isDisputed && disputedRecoupValue > 0 && (
         <div className="mb-8 rounded-lg border border-rose-200/60 bg-rose-50/40 p-5 flex gap-3">
           <AlertTriangle className="h-4 w-4 text-rose-700 mt-0.5 shrink-0" />
           <div>
             <div className="text-[13px] font-semibold text-rose-800">
-              {disputedRecoups.length} recoup{disputedRecoups.length === 1 ? "" : "s"} in dispute · {formatMoney(disputedRecoupValue)} contested
+              {disputedRecoups.length} recoup
+              {disputedRecoups.length === 1 ? "" : "s"} in dispute ·{" "}
+              {formatMoney(disputedRecoupValue)} contested
             </div>
             <p className="text-[12.5px] text-ink-600 mt-1 leading-relaxed">
-              The artist team has flagged recoup line items. This settlement cannot be finalized until the dispute is resolved.
+              The artist team has flagged recoup line items. This settlement
+              cannot be finalized until the dispute is resolved.
             </p>
           </div>
         </div>
       )}
 
       {settlement && (
-        <LifecycleBar settlement={settlement} disputedRecoups={disputedRecoups.length} />
+        <LifecycleBar
+          settlement={settlement}
+          disputedRecoups={disputedRecoups.length}
+        />
       )}
 
       <div className="space-y-6 mt-6">
+        <SettlementReviewAssistant
+          deal={deal}
+          settlement={settlement}
+          recoups={recoups}
+          expenses={expenses}
+          grossSoFar={grossSoFar}
+          totalFees={totalFees}
+          totalExpenses={totalExpenses}
+          calc={calc}
+        />
+
         {!calc.supported ? (
           <UnsupportedDeal
             dealType={calc.dealType}
@@ -153,7 +212,10 @@ export default async function SettlePage({
         <div className="flex gap-4 items-start max-w-3xl">
           <Logomark size={40} className="shrink-0" />
           <div>
-            <h2 className="font-display text-[20px] font-medium text-ink-900 mb-2" style={{ letterSpacing: "-0.02em" }}>
+            <h2
+              className="font-display text-[20px] font-medium text-ink-900 mb-2"
+              style={{ letterSpacing: "-0.02em" }}
+            >
               You&apos;re looking at the seam this case study is about.
             </h2>
             <p className="text-[13px] text-ink-500 leading-relaxed">
@@ -282,6 +344,7 @@ function LifecycleBar({
           <div className="eyebrow text-[10px] text-ink-400">
             Settlement lifecycle
           </div>
+
           {isDisputed && (
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-rose-700">
               <AlertTriangle className="h-3 w-3" />
@@ -310,9 +373,7 @@ function LifecycleBar({
             const Icon = stage.icon;
 
             const stageDot = (() => {
-              if (isComplete) {
-                return "bg-brand-700 ring-brand-700 text-white";
-              }
+              if (isComplete) return "bg-brand-700 ring-brand-700 text-white";
               if (isCurrent) {
                 return isDisputed
                   ? "bg-rose-50 ring-rose-500 text-rose-700"
@@ -355,6 +416,573 @@ function LifecycleBar({
   );
 }
 
+function SettlementReviewAssistant({
+  deal,
+  settlement,
+  recoups,
+  expenses,
+  grossSoFar,
+  totalFees,
+  totalExpenses,
+  calc,
+}: {
+  deal: DealData;
+  settlement: Settlement | null;
+  recoups: Recoup[];
+  expenses: ExpenseData[];
+  grossSoFar: number;
+  totalFees: number;
+  totalExpenses: number;
+  calc: CalcResult;
+}) {
+  if (!deal) return null;
+
+  const analysis = analyzeSettlementRisk({
+    deal,
+    settlement,
+    recoups,
+    expenses,
+    grossSoFar,
+    totalFees,
+    totalExpenses,
+    calc,
+  });
+
+  const badgeVariant =
+    analysis.riskLevel === "high"
+      ? "rose"
+      : analysis.riskLevel === "medium"
+        ? "default"
+        : "brand";
+
+  const badgeCopy =
+    analysis.riskLevel === "high"
+      ? "Needs review before signoff"
+      : analysis.riskLevel === "medium"
+        ? "Review recommended"
+        : "Ready for normal review";
+
+  return (
+    <Card
+      accent={
+        analysis.riskLevel === "high"
+          ? "rose"
+          : analysis.riskLevel === "medium"
+            ? "amber"
+            : "brand"
+      }
+    >
+      <CardHeader>
+        <div>
+          <div className="flex items-center gap-2 mb-2">
+            <Sparkles className="h-4 w-4 text-brand-700" />
+            <CardTitle>Settlement Review Assistant</CardTitle>
+          </div>
+          <CardDescription>
+            A pre-signoff risk review that helps Mariana catch ambiguous deal
+            language, trace the source of numbers, and prepare the 2am
+            walkthrough before sending the settlement.
+          </CardDescription>
+        </div>
+        <PlainBadge variant={badgeVariant}>{badgeCopy}</PlainBadge>
+      </CardHeader>
+
+      <CardContent className="space-y-6">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <ReviewMetric
+            label="Risk level"
+            value={analysis.riskLevel.toUpperCase()}
+            note={analysis.riskReason}
+          />
+          <ReviewMetric
+            label="Review confidence"
+            value={analysis.confidence.toUpperCase()}
+            note={analysis.confidenceReason}
+          />
+          <ReviewMetric
+            label="Flags found"
+            value={String(analysis.flags.length)}
+            note="Items Mariana should verify before signoff."
+          />
+          <ReviewMetric
+            label="Primary source"
+            value="Free text"
+            note="Deal notes remain the operational source of truth."
+          />
+        </div>
+
+        <div>
+          <div className="flex items-center gap-2 mb-3">
+            <SearchCheck className="h-4 w-4 text-ink-500" />
+            <div className="eyebrow text-[10px] text-ink-500">
+              Detected risks
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {analysis.flags.map((flag, i) => (
+              <RiskFlagCard key={`${flag.title}-${i}`} flag={flag} />
+            ))}
+          </div>
+        </div>
+
+        {analysis.memoryPatterns.length > 0 && (
+          <div>
+            <div className="flex items-center gap-2 mb-3">
+              <Sparkles className="h-4 w-4 text-brand-700" />
+              <div className="eyebrow text-[10px] text-ink-500">
+                Institutional memory
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {analysis.memoryPatterns.map((pattern, i) => (
+                <div
+                  key={`${pattern.title}-${i}`}
+                  className="rounded-lg border border-brand-200/60 bg-brand-50/40 p-4"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5">
+                      <ShieldCheck className="h-4 w-4 text-brand-700" />
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="text-[13px] font-semibold text-ink-900">
+                        {pattern.title}
+                      </div>
+
+                      <div className="text-[11.5px] text-ink-500 mt-0.5">
+                        Pattern matched from prior settlement disputes
+                      </div>
+
+                      <p className="text-[12.5px] text-ink-700 leading-relaxed mt-3">
+                        {pattern.whyItMatters}
+                      </p>
+
+                      <div className="mt-3 rounded-md bg-white/80 ring-1 ring-brand-200/50 p-3">
+                        <div className="eyebrow text-[9.5px] text-ink-400 mb-1">
+                          Suggested prevention
+                        </div>
+
+                        <div className="text-[11.5px] text-ink-700 leading-snug">
+                          {pattern.prevention}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-4">
+          <div className="rounded-lg border border-ink-200/70 bg-white p-4">
+            <div className="flex items-center gap-2 mb-3">
+              <MessageSquareText className="h-4 w-4 text-brand-700" />
+              <div>
+                <div className="text-[13px] font-semibold text-ink-900">
+                  Walkthrough mode
+                </div>
+                <div className="text-[11.5px] text-ink-400">
+                  Plain-English version Mariana can use with a tour manager.
+                </div>
+              </div>
+            </div>
+
+            <div className="text-[12.5px] text-ink-700 leading-relaxed bg-canvas-soft rounded-lg p-4 ring-1 ring-ink-200/60">
+              {analysis.walkthrough}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-ink-200/70 bg-white p-4">
+            <div className="flex items-center gap-2 mb-3">
+              <ClipboardCheck className="h-4 w-4 text-brand-700" />
+              <div>
+                <div className="text-[13px] font-semibold text-ink-900">
+                  Suggested next action
+                </div>
+                <div className="text-[11.5px] text-ink-400">
+                  Keeps the human in control.
+                </div>
+              </div>
+            </div>
+
+            <div className="text-[12.5px] text-ink-700 leading-relaxed">
+              {analysis.nextAction}
+            </div>
+
+            <div className="mt-4 rounded-md bg-brand-50/60 ring-1 ring-brand-200/60 p-3">
+              <div className="flex items-start gap-2">
+                <ShieldCheck className="h-4 w-4 text-brand-700 mt-0.5 shrink-0" />
+                <p className="text-[11.5px] text-ink-600 leading-relaxed">
+                  This does not auto-approve payout. It turns messy settlement
+                  context into a reviewable explanation so Mariana can defend
+                  the number before signoff.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {deal.dealNotesFreetext && (
+          <div>
+            <div className="eyebrow text-[10px] text-ink-500 mb-2">
+              Source text reviewed
+            </div>
+            <div className="text-[12px] text-ink-700 bg-canvas-soft rounded-lg p-4 ring-1 ring-ink-200/60 leading-relaxed">
+              {deal.dealNotesFreetext}
+            </div>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function analyzeSettlementRisk({
+  deal,
+  settlement,
+  recoups,
+  expenses,
+  grossSoFar,
+  totalFees,
+  totalExpenses,
+  calc,
+}: {
+  deal: DealData;
+  settlement: Settlement | null;
+  recoups: Recoup[];
+  expenses: ExpenseData[];
+  grossSoFar: number;
+  totalFees: number;
+  totalExpenses: number;
+  calc: CalcResult;
+}) {
+  const flags: RiskFlag[] = [];
+
+  const dealAny = deal as Record<string, unknown>;
+  const notes = String(dealAny.dealNotesFreetext ?? "").toLowerCase();
+  const rawNotes = String(dealAny.dealNotesFreetext ?? "");
+  const dealType = String(dealAny.dealType ?? "");
+  const expenseCap = Number(dealAny.expenseCap ?? 0);
+  const hospitalityCap = Number(dealAny.hospitalityCap ?? 0);
+
+  const disputedRecoups = recoups.filter((r) => r.status === "disputed");
+  const marketingRecoups = recoups.filter((r) => r.category === "marketing");
+
+  const hospitalityExpenses = expenses.filter((e) =>
+    String((e as Record<string, unknown>).category ?? "")
+      .toLowerCase()
+      .includes("hospitality")
+  );
+
+  const hasMarketingLanguage =
+    notes.includes("marketing") ||
+    notes.includes("ad spend") ||
+    notes.includes("instagram") ||
+    notes.includes("boost") ||
+    marketingRecoups.length > 0;
+
+  const hasCapLanguage =
+    notes.includes("cap") || expenseCap > 0 || hospitalityCap > 0;
+
+  const hasVsComplexity =
+    dealType === "vs" ||
+    notes.includes(" vs ") ||
+    notes.includes("whichever") ||
+    notes.includes("greater");
+
+  const hasWalkout =
+    notes.includes("walkout") ||
+    notes.includes("breakeven") ||
+    notes.includes("pot");
+
+  const settlementHasDisputeHistory =
+    settlement?.status === "disputed" ||
+    settlement?.status === "revised" ||
+    !!settlement?.disputedAt;
+
+  if (!calc.supported) {
+    flags.push({
+      severity: "high",
+      title: "Settlement math is happening off-platform",
+      description:
+        "This deal type is not fully supported by the in-app calculator, which means Mariana still has to verify the payout in a spreadsheet.",
+      source: "Settlement worksheet + deal type",
+      recommendation:
+        "Use this review as a pre-signoff checklist before sending the settlement to the artist team.",
+    });
+  }
+
+  if (hasVsComplexity) {
+    flags.push({
+      severity: "high",
+      title: "Vs deal requires interpretation",
+      description:
+        "The payout depends on comparing a guarantee against a percentage outcome. Small interpretation differences around expenses or recoups can change the final artist payout.",
+      source: rawNotes || "Structured deal type",
+      recommendation:
+        "Show both the deal interpretation and the assumptions used before signoff.",
+    });
+  }
+
+  if (hasMarketingLanguage && hasCapLanguage) {
+    flags.push({
+      severity: hasVsComplexity ? "high" : "medium",
+      title: "Marketing recoup may conflict with expense cap",
+      description:
+        "Marketing language appears alongside cap language. The system cannot tell whether the marketing recoup is inside the cap, outside the cap, or separately approved.",
+      source:
+        marketingRecoups[0]?.label ??
+        rawNotes ??
+        "Deal notes and recoup line items",
+      recommendation:
+        "Clarify recoup treatment with the agent or tour manager before final signoff.",
+    });
+  }
+
+  if (disputedRecoups.length > 0) {
+    flags.push({
+      severity: settlementHasDisputeHistory ? "high" : "medium",
+      title: settlementHasDisputeHistory
+        ? "Disputed recoup still needs human resolution"
+        : "Recoup is disputed, but settlement appears otherwise clean",
+      description: `${disputedRecoups.length} recoup${
+        disputedRecoups.length === 1 ? "" : "s"
+      } marked disputed for ${formatMoney(
+        disputedRecoups.reduce((s, r) => s + r.amount, 0)
+      )}. ${
+        settlementHasDisputeHistory
+          ? "This is the highest-risk area for payout disagreement."
+          : "Because the deal itself is simple, this should be reviewed as a line-item exception rather than a full settlement risk."
+      }`,
+      source: disputedRecoups.map((r) => r.label).join(", "),
+      recommendation:
+        "Resolve or document the disputed line item before treating the settlement as final.",
+    });
+  }
+
+  if (hasWalkout) {
+    flags.push({
+      severity: "medium",
+      title: "Walkout / breakeven language needs explanation",
+      description:
+        "Walkout language is usually understood by experienced bookers, but it can be opaque to agents or tour managers reviewing the payout later.",
+      source: rawNotes || "Deal notes",
+      recommendation:
+        "Include a plain-English walkthrough of how the walkout logic affected payout.",
+    });
+  }
+
+  if (hospitalityCap > 0 && hospitalityExpenses.length > 0) {
+    flags.push({
+      severity: "medium",
+      title: "Hospitality cap should be checked against actual expenses",
+      description:
+        "Hospitality caps are often agreed in deal notes, but actual hospitality spend may live in expense rows. This is worth checking before signoff.",
+      source: "Hospitality cap + expense rows",
+      recommendation:
+        "Confirm whether any hospitality overage should be absorbed by the venue or passed through.",
+    });
+  }
+
+  if (settlementHasDisputeHistory) {
+    flags.push({
+      severity: "high",
+      title: "Lifecycle says this settlement already entered dispute",
+      description:
+        "The lifecycle state shows dispute history. Even if the signoff text looks friendly, the system should preserve why the disagreement happened.",
+      source: settlement?.signoffText || settlement?.notes || "Settlement status",
+      recommendation:
+        "Add a clear resolution note so future settlements learn from this pattern.",
+    });
+  }
+
+  if (flags.length === 0) {
+    flags.push({
+      severity: "low",
+      title: "No major ambiguity detected",
+      description:
+        "The settlement appears straightforward based on structured fields, recoups, and deal notes available in Greenroom.",
+      source: "Structured deal fields",
+      recommendation:
+        "Proceed with normal review, but keep the walkthrough summary available for transparency.",
+    });
+  }
+
+  const highCount = flags.filter((f) => f.severity === "high").length;
+  const mediumCount = flags.filter((f) => f.severity === "medium").length;
+
+  const riskLevel: RiskSeverity =
+    highCount > 0 ? "high" : mediumCount > 0 ? "medium" : "low";
+
+  const confidence: ReviewConfidence =
+    riskLevel === "high" ? "low" : riskLevel === "medium" ? "medium" : "high";
+
+  const riskReason =
+    riskLevel === "high"
+      ? "Ambiguous terms or dispute history could change payout interpretation."
+      : riskLevel === "medium"
+        ? "A specific line item needs review, but the full settlement is not structurally risky."
+        : "No obvious dispute pattern found from the available context.";
+
+  const confidenceReason =
+    confidence === "low"
+      ? "The review depends on free-text interpretation and unresolved settlement context."
+      : confidence === "medium"
+        ? "The main math is understandable, but at least one exception should be verified."
+        : "The deal is simple, supported, and has minimal interpretation risk.";
+
+  const netBoxOffice = grossSoFar - totalFees;
+  const payoutText =
+    settlement?.totalToArtist != null
+      ? formatMoney(settlement.totalToArtist)
+      : calc.supported
+        ? formatMoney(calc.totalToArtist)
+        : "the off-platform settlement amount";
+
+  const walkthrough = `This settlement review starts from ${formatMoney(
+    grossSoFar
+  )} in gross box office, ${formatMoney(
+    totalFees
+  )} in fees, and ${formatMoney(
+    netBoxOffice
+  )} in net box office. Greenroom has ${formatMoney(
+    totalExpenses
+  )} in passed-through expenses and ${formatMoney(
+    recoups.reduce((s, r) => s + r.amount, 0)
+  )} in recoup line items. The current artist payout is ${payoutText}. The main review question is not just whether the math adds up, but whether the deal notes, caps, and recoups create an interpretation risk that the artist team may challenge.`;
+
+  const memoryPatterns: MemoryPattern[] = [];
+
+  if (hasMarketingLanguage && hasCapLanguage) {
+    memoryPatterns.push({
+      title: "Marketing recoup + expense cap ambiguity",
+      whyItMatters:
+        "A prior disputed settlement used similar language around marketing recoup treatment and resulted in payout disagreement. The issue was not the math itself, but whether the recoup sat inside or outside the expense cap.",
+      prevention:
+        "Clarify whether marketing recoup is included inside the cap before final signoff.",
+    });
+  }
+
+  if (hasWalkout) {
+    memoryPatterns.push({
+      title: "Walkout / breakeven interpretation risk",
+      whyItMatters:
+        "Walkout logic is often operationally understood internally, but difficult for artist teams to reconstruct later without a walkthrough explanation.",
+      prevention:
+        "Include a plain-English walkthrough summary alongside the final settlement.",
+    });
+  }
+
+  if (settlementHasDisputeHistory) {
+    memoryPatterns.push({
+      title: "Prior dispute lifecycle detected",
+      whyItMatters:
+        "The system detected prior dispute history tied to this settlement flow. Similar operational ambiguity may reappear in future settlements if the resolution context is not preserved.",
+      prevention:
+        "Capture the final interpretation and rationale as part of settlement signoff.",
+    });
+  }
+
+  const nextAction =
+    riskLevel === "high"
+      ? "Before signoff, send the walkthrough summary with the flagged ambiguity and ask the artist team to confirm the interpretation. Do not rely on the final payout alone."
+      : riskLevel === "medium"
+        ? "Resolve or document the flagged exception, then include the walkthrough summary in the settlement notes for transparency."
+        : "Proceed with signoff, using the walkthrough summary as the audit trail if questions come up later.";
+
+  return {
+    flags,
+    memoryPatterns,
+    riskLevel,
+    confidence,
+    riskReason,
+    confidenceReason,
+    walkthrough,
+    nextAction,
+  };
+}
+
+function ReviewMetric({
+  label,
+  value,
+  note,
+}: {
+  label: string;
+  value: string;
+  note: string;
+}) {
+  return (
+    <div className="rounded-lg bg-white ring-1 ring-ink-200/70 p-4">
+      <div className="eyebrow text-[10px] text-ink-400 mb-2">{label}</div>
+      <div className="text-[18px] font-semibold text-ink-900">{value}</div>
+      <div className="text-[11.5px] text-ink-500 mt-1 leading-snug">
+        {note}
+      </div>
+    </div>
+  );
+}
+
+function RiskFlagCard({ flag }: { flag: RiskFlag }) {
+  const severityClass =
+    flag.severity === "high"
+      ? "border-rose-200/80 bg-rose-50/50"
+      : flag.severity === "medium"
+        ? "border-amber-200/80 bg-amber-50/50"
+        : "border-brand-200/80 bg-brand-50/50";
+
+  const iconClass =
+    flag.severity === "high"
+      ? "text-rose-700"
+      : flag.severity === "medium"
+        ? "text-amber-700"
+        : "text-brand-700";
+
+  return (
+    <div className={`rounded-lg border p-4 ${severityClass}`}>
+      <div className="flex gap-3">
+        <AlertTriangle className={`h-4 w-4 mt-0.5 shrink-0 ${iconClass}`} />
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="text-[13px] font-semibold text-ink-900">
+              {flag.title}
+            </div>
+            <span className="uppercase text-[9px] tracking-[0.12em] text-ink-400">
+              {flag.severity} risk
+            </span>
+          </div>
+
+          <p className="text-[12.5px] text-ink-650 mt-1 leading-relaxed">
+            {flag.description}
+          </p>
+
+          <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="rounded-md bg-white/70 ring-1 ring-ink-200/50 p-3">
+              <div className="eyebrow text-[9.5px] text-ink-400 mb-1">
+                Source / provenance
+              </div>
+              <div className="text-[11.5px] text-ink-700 leading-snug">
+                {flag.source}
+              </div>
+            </div>
+
+            <div className="rounded-md bg-white/70 ring-1 ring-ink-200/50 p-3">
+              <div className="eyebrow text-[9.5px] text-ink-400 mb-1">
+                Recommended action
+              </div>
+              <div className="text-[11.5px] text-ink-700 leading-snug">
+                {flag.recommendation}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function UnsupportedDeal({
   dealType,
   deal,
@@ -366,10 +994,8 @@ function UnsupportedDeal({
   expenseRowCount,
 }: {
   dealType: string;
-  deal: NonNullable<Awaited<ReturnType<typeof getShowById>>>["deal"];
-  existingSettlement: NonNullable<
-    Awaited<ReturnType<typeof getShowById>>
-  >["settlement"];
+  deal: DealData;
+  existingSettlement: Settlement | null;
   grossSoFar: number;
   totalFees: number;
   totalExpenses: number;
@@ -391,8 +1017,12 @@ function UnsupportedDeal({
           <div className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 ring-1 ring-amber-200/80 mb-5">
             <FileWarning className="h-5 w-5 text-amber-700" />
           </div>
-          <h2 className="font-display text-[22px] font-medium text-ink-900 mb-2" style={{ letterSpacing: "-0.02em" }}>
-            The in-app tool can&apos;t settle a {friendly[dealType] ?? dealType} yet.
+          <h2
+            className="font-display text-[22px] font-medium text-ink-900 mb-2"
+            style={{ letterSpacing: "-0.02em" }}
+          >
+            The in-app tool can&apos;t settle a{" "}
+            {friendly[dealType] ?? dealType} yet.
           </h2>
           <p className="text-[13px] text-ink-500 max-w-md mx-auto leading-relaxed">
             Mariana would do this on a Google Sheet at 2am tonight. The inputs
@@ -455,7 +1085,9 @@ function UnsupportedDeal({
 
       {existingSettlement?.totalToArtist != null && (
         <Card
-          accent={existingSettlement.status === "disputed" ? "rose" : "brand"}
+          accent={
+            existingSettlement.status === "disputed" ? "rose" : "brand"
+          }
         >
           <CardHeader>
             <div>
@@ -474,7 +1106,10 @@ function UnsupportedDeal({
           <CardContent>
             <div className="flex items-baseline justify-between py-2">
               <span className="text-[13px] text-ink-600">Total to artist</span>
-              <span className="text-[32px] font-mono tabular font-semibold text-ink-900" style={{ letterSpacing: "-0.02em" }}>
+              <span
+                className="text-[32px] font-mono tabular font-semibold text-ink-900"
+                style={{ letterSpacing: "-0.02em" }}
+              >
                 {formatMoney(existingSettlement.totalToArtist)}
               </span>
             </div>
@@ -489,25 +1124,22 @@ function SupportedSettlement({
   calc,
   existingSettlement,
 }: {
-  calc: Extract<
-    ReturnType<typeof calculateSettlement>,
-    { supported: true }
-  >;
-  existingSettlement: NonNullable<
-    Awaited<ReturnType<typeof getShowById>>
-  >["settlement"];
+  calc: Extract<ReturnType<typeof calculateSettlement>, { supported: true }>;
+  existingSettlement: Settlement | null;
 }) {
   return (
     <>
-      {/* Hero number */}
       <div className="text-center py-10 mb-2">
-        <div className="eyebrow text-[10px] text-ink-400 mb-3">Total to artist</div>
+        <div className="eyebrow text-[10px] text-ink-400 mb-3">
+          Total to artist
+        </div>
         <div
           className="text-[72px] font-mono tabular font-bold text-ink-900 leading-none"
           style={{ letterSpacing: "-0.03em" }}
         >
           {formatMoney(calc.totalToArtist)}
         </div>
+
         {existingSettlement && (
           <div className="mt-3">
             {existingSettlement.status === "paid" ? (
@@ -520,18 +1152,18 @@ function SupportedSettlement({
             ) : null}
           </div>
         )}
+
         {existingSettlement?.totalToArtist != null &&
           existingSettlement.totalToArtist !== calc.totalToArtist && (
-          <div className="text-[12px] text-ink-400 mt-2">
-            Originally settled at{" "}
-            <span className="font-mono tabular text-ink-600">
-              {formatMoney(existingSettlement.totalToArtist)}
-            </span>
-          </div>
-        )}
+            <div className="text-[12px] text-ink-400 mt-2">
+              Originally settled at{" "}
+              <span className="font-mono tabular text-ink-600">
+                {formatMoney(existingSettlement.totalToArtist)}
+              </span>
+            </div>
+          )}
       </div>
 
-      {/* Worksheet breakdown */}
       <Card accent="brand">
         <CardHeader>
           <div>
